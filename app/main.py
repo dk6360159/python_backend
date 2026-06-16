@@ -6,9 +6,10 @@ from fastapi.params import Body
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
-from temp.database import engine,SessionLocal
+from app.database import engine,SessionLocal
 from sqlalchemy.orm import Session
 from app import models
+from app import schema
 from app.database import get_db
 
 
@@ -36,19 +37,13 @@ def find_index(id):
       return i
 
   return -1
-
-# this BaseModel is coming from pydantic it auto valid all the fields data types
-class Post(BaseModel):
-  id:Optional[int]
-  title:str
-  content:str
-  published:bool=True
+published:bool=True
 
 
 try:
   conn=psycopg2.connect(
     host="localhost",
-    database='dinesh',user='postgres',
+    database='postgres',user='postgres',password='1234',
     cursor_factory=RealDictCursor
     )
   cursor=conn.cursor()
@@ -78,36 +73,26 @@ def test_posts(db:Session=Depends(get_db)):
   }
 
 
-@app.get('/posts')
+@app.get('/posts',response_model=list[schema.PostResponse])
 def get_post(db:Session=Depends(get_db) ):
-  # cursor.execute("""SELECT * FROM posts """)
-  # posts=cursor.fetchall()
-  # print(posts)
   posts=db.query(models.Post).all()
   return posts
 
 
-@app.post("/posts",status_code=status.HTTP_201_CREATED)
-def create_posts(post:Post,db:Session=Depends(get_db) ):
+@app.post("/posts",status_code=status.HTTP_201_CREATED,response_model=schema.PostResponse)
+def create_posts(post:schema.CreatePost,db:Session=Depends(get_db) ):
   try:
-    #  print("before executing method")
-    #  cursor.execute(""" INSERT INTO posts (title,content,published) VALUES(%s,%s,%s) returning *""",(new_post.title,new_post.content,new_post.published))
-    #  print("after creating")
-    #  newly_post=cursor.fetchone()
-    #  conn.commit()
+ 
     print(f"before creating post {post}")
     new_post=models.Post(
       **post.dict()
-      # id=post.id,
-      # title=post.title,
-      # content=post.content,
-      # published=post.published
+ 
     )
     print(f"after creating post {new_post}")
     db.add(new_post)
     db.commit()
     db.refresh(new_post)
-    return {"message":"Post created Succefully ","data":new_post}
+    return new_post
 
 
   except Exception as error:
@@ -116,23 +101,17 @@ def create_posts(post:Post,db:Session=Depends(get_db) ):
        "error":error
     }
 
-@app.get("/posts/{id}")
+@app.get("/posts/{id}", response_model=schema.PostResponse)
 async def get_post(id:int,db:Session=Depends(get_db)):
   try:
 
-    # cursor.execute(""" SELECT * FROM posts where id=%s """,(str(id)))
-    # post=cursor.fetchone()
+  
     post= db.query(models.Post).filter(models.Post.id==id).first()
     print(post)
     if post is None:
-      return {
-        "message":f"There is no Post with id:{id}"
-      }
+      raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=f"post with id:{id} does not exists")
     else :
-      return {
-        "message":"Post fetched Succesfully",
-        "data":post
-      }
+      return post
 
   except Exception as error:
     return  {
@@ -140,174 +119,52 @@ async def get_post(id:int,db:Session=Depends(get_db)):
         "error":error
       }
 
-  # print(f"getting is is {id}")
-  # print(type(id))
-  # for post in myPosts:
-  #   print(type(post))
-  #   print(post)
-  #   if post["id"]==id:
-  #     return post
-  # raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=f"post with id: {id} was not found")
-# title str, content str, category, Bool
 
 
 @app.delete('/posts/{id}')
-def delete_posts(id:int):
+def delete_posts(id:int,db:Session=Depends(get_db)):
   print("inside the method")
   try:
-    cursor.execute("""DELETE FROM posts where id=%s returning *""",(str(id)))
-    post=cursor.fetchone()
-    if post is None:
-      return {
-        "message":"NO Such post",
+    post =db.query(models.Post).filter(models.Post.id==id).first()
 
-       "erorr": HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=f"post with id:{id} does not exists")}
+    if post is None:
+      raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=f"post with id:{id} does not exists")
+      
+      # {
+      #   "message":"NO Such post",
+
+      #  "erorr": HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=f"post with id:{id} does not exists")}
     else :
-      conn.commit()
-      return {
-        "message":"Succesfully Deleted Post",
-        "data":post}
+      post.delete()
+      db.commit()
+
+      return post
   except Exception as error:
     return HTTPException(detail=error.args)
+  
+
+@app.put('/posts/{id}')
+def update_post(id:int, post:schema.CreatePost, db:Session=Depends(get_db)):
+  try:
+    post_query=db.query(models.Post).filter(models.Post.id==id)
+    old_post=post_query.first()
 
 
+    if old_post is None:
+     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail=f"post with id:{id} does not exists")
+    
+    post_query.update(post.dict(),synchronize_session=False)
+    db.commit()
+    return {
+        "data": post_query.first(),
+        "message": "Post updated successfully"
+    }
 
+  except Exception as error:
+   print("eeror is ",error)
+   return HTTPException(detail=error.args)
 
+  finally:
+     print("finallu block of update post")
 
-
-
-
-
-
-
-
-
-
-
-
-# from fastapi import FastAPI, Depends, HTTPException
-# from fastapi.middleware.cors import CORSMiddleware
-# from pydantic import BaseModel, EmailStr
-# from sqlalchemy.ext.asyncio import AsyncSession
-# from sqlalchemy.orm import session
-# from sqlalchemy import select
-# import models
-# from my_models import Product
-# from database import SessionLocal,engine
-# import database_models
-
-# app=FastAPI(title="Max Native Postgres Backend")
-# app.add_middleware(
-#   CORSMiddleware
-
-# )
-# myProducts=[
-#   Product(id=1,name="Dinesh",description="happy to see this product", price=434, quantity=23)
-# ]
-# database_models.Base.metadata.create_all(bind=engine)
-
-# def get_db():
-#   db=SessionLocal()
-#   try:
-#     yield db
-#   finally :
-#     db.close()
-
-
-
-# def init_db():
-#   db=SessionLocal()
-#   count=db.query(database_models.Product).count
-#   if count==0:
-#     for product in myProducts:
-#       db.add(database_models.Product(**product.model_dump()))
-#     db.commit()
-#     print("data is inserted")
-#   else :
-#     print("count is not zero")
-# init_db()
-
-
-# @app.get("/")
-# def greet():
-#   return "Hello Dinesh Bhati"
-
-# @app.get('/getAllProdcuts')
-# def get_all_products(db:session=Depends(get_db)):
-#   db_products=db.query(database_models.Product).all()
-#   return db_products
-
-# @app.get('/product/{id}')
-# def get_product_by_id(id:int, db:session=Depends(get_db)):
-#   db_product=db.query(database_models.Product).filter(database_models.Product.id==id).first()
-
-#   if db_product:
-#     return db_product
-#   return "Product not Fount"
-
-# @app.post('/add/product')
-# def add_product( myProduct:Product,db:session=Depends(get_db)):
-#    db.add(database_models.Product(**myProduct.model_dump()))
-#    db.commit()
-#    return myProduct
-
-# @app.put('/product')
-# def update_product( myProduct:Product,id:int,db:session=Depends(get_db)):
-#     db_product=db.query(database_models.Product).filter(database_models.Product.id==id).first()
-#     if db_product:
-#       db_product.name=myProduct.name
-#       db_product.description=myProduct.description
-#       db_product.price=myProduct.price
-#       db_product.quantity=myProduct.quantity
-#       db.commit()
-#       return "Product updated"
-
-#     else:
-#       return "Product Not Found"
-
-# @app.delete('/product')
-# def delete_product(id:int,db:session=Depends(get_db)):
-#     db_product=db.query(database_models.Product).filter(database_models.Product.id==id).first()
-#     if db_product:
-#       db.delete(db_product)
-#       db.commit()
-#       return "Product deleted"
-
-#     else:
-#       return "Product Not Found"
-
-
-
-
-
-# # @app.on_event("startup")
-# # async def startup_event():
-# #     async with async_engine.begin() as conn:
-# #         # FIX: Changed create_create_all to create_all
-# #         await conn.run_sync(Base.metadata.create_all)
-
-
-
-# # @app.post("/api/v1/users", status_code=201)
-# # async def register_user(payload: UserCreateSchema, db: AsyncSession = Depends(get_db_session)):
-# #     query = select(models.UserModel).where(models.UserModel.email == payload.email)
-# #     result = await db.execute(query)
-# #     existing_user = result.scalar_one_or_none()
-
-# #     if existing_user:
-# #         raise HTTPException(status_code=400, detail="This email is already registered")
-
-# #     new_user = models.UserModel(
-# #         full_name=payload.full_name,
-# #         email=payload.email
-# #     )
-# #     db.add(new_user)
-# #     await db.flush()  # Populates new_user.id
-# #     await db.commit() # FIX: Commits the transaction permanently to localdb!
-
-# #     return {
-# #         "success": True,
-# #         "user_id": new_user.id,
-# #         "message": f"Successfully created user account for {new_user.full_name}"
-# #     }
 
