@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual Environment
+venv/
+myenv/
+
+# Environment Variables
+.env
+
+# VS Code
+.vscode/
+
+# Pytest
+.pytest_cache/
+
+# Alembic
+alembic/versions/*.pyc
+
+# Logs
+*.log
+
+# OS Files
+.DS_Store
+Thumbs.db
+
+# myenv/
+# .env
+# __pycache__
+# .gitignore
